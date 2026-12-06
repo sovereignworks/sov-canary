@@ -1,0 +1,54 @@
+import json
+import os
+import secrets
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+def version_payload(sha: str, nonce: str) -> dict:
+    return {"service": "sov-canary", "sha": sha, "nonce": nonce}
+
+
+def resolve_sha(version_file: Path | None = None) -> str:
+    sha = os.environ.get("SOV_CANARY_SHA")
+    if sha:
+        return sha
+    path = version_file if version_file is not None else Path(__file__).resolve().parent.parent / "VERSION"
+    return path.read_text(encoding="utf-8").strip() if path.exists() else "dev"
+
+
+def make_server(host: str = "127.0.0.1", port: int = 8089, *,
+                sha: str | None = None, nonce: str | None = None) -> ThreadingHTTPServer:
+    sha = resolve_sha() if sha is None else sha
+    nonce = os.environ.get("SOV_CANARY_NONCE") or secrets.token_hex(8) if nonce is None else nonce
+    routes = {"/version": (200, version_payload(sha, nonce)), "/health": (200, {"ok": True})}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            status, payload = routes.get(self.path, (404, {"error": "not_found"}))
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            if os.environ.get("SOV_CANARY_LOG") == "1":
+                super().log_message(format, *args)
+
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def main():
+    host = os.environ.get("SOV_CANARY_HOST", "127.0.0.1")
+    port = int(os.environ.get("SOV_CANARY_PORT", "8089"))
+    with make_server(host, port) as server:
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,26 @@
+# sov-canary
+
+A Python 3.12 standard-library HTTP service for SovWorks Story `3f8a42a3`.
+`GET /health` reports liveness. `GET /version` reports the service name, commit SHA,
+and a nonce generated at startup unless `SOV_CANARY_NONCE` is set.
+
+## Run locally
+
+```sh
+python3 -m sov_canary.server
+# In another terminal
+./scripts/smoke.sh dev
+python3 -W error -m unittest discover -s tests -v
+```
+
+The service defaults to `127.0.0.1:8089`. Set `SOV_CANARY_HOST` or `SOV_CANARY_PORT`
+to change the bind address. The SHA comes from `SOV_CANARY_SHA`, a root `VERSION`
+file, or `dev`, in that order. Set `SOV_CANARY_LOG=1` to enable request logging.
+
+## Verify delivery
+
+After authoring and review, CI runs the tests on the pull request and again on
+merge to `main`. `.sovworks/deploy.toml` names the deploy binary and configures
+`/version` as the live smoke endpoint with `sha` as the version field. Run
+`./scripts/smoke.sh <merged_sha>` against the deployment. A successful check prints
+the live JSON with the matching SHA and a non-empty nonce for the Agile delivery record.

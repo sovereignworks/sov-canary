@@ -1,0 +1,4 @@
+kind = "service"
+deploy_bin = "/usr/local/sbin/sovworks-canary-deploy"
+smoke_url = "http://127.0.0.1:8089/version"
+version_field = "sha"
