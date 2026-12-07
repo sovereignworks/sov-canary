@@ -1,4 +1,5 @@
-kind = "service"
-deploy_bin = "/usr/local/sbin/sovworks-canary-deploy"
-smoke_url = "http://127.0.0.1:8089/version"
-version_field = "sha"
+environment = "uat"
+deploy_cmd = ["/usr/local/sbin/sov-deploy-app", "sov-canary", "{sha}"]
+smoke_cmd = ["./scripts/smoke.sh", "{sha}", "http://sov-apps:8089/version"]
+deploy_timeout_s = 120
+smoke_timeout_s = 30
