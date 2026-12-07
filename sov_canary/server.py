@@ -25,6 +25,11 @@ def make_server(host: str = "127.0.0.1", port: int = 8089, *,
         "/version": (200, version_payload(sha, nonce)),
         "/health": (200, {"ok": True}),
         "/status": (200, {"service": "sov-canary", "ok": True, "sha": sha}),
+        "/info": (200, {
+            "service": "sov-canary",
+            "endpoints": ["/health", "/version", "/status", "/info"],
+            "sha": sha,
+        }),
     }
 
     class Handler(BaseHTTPRequestHandler):

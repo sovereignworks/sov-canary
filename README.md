@@ -5,6 +5,12 @@ A Python 3.12 standard-library HTTP service for SovWorks Story `3f8a42a3`.
 and a nonce generated at startup unless `SOV_CANARY_NONCE` is set.
 `GET /status` returns HTTP 200 with `{"service": "sov-canary", "ok": true, "sha": "<sha>"}`
 using the same commit SHA as `GET /version`.
+`GET /info` returns HTTP 200 with the service name, endpoint list, and commit SHA
+as JSON:
+
+```json
+{"service": "sov-canary", "endpoints": ["/health", "/version", "/status", "/info"], "sha": "<sha>"}
+```
 
 ## Run locally
 
