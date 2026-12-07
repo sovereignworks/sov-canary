@@ -1,0 +1,14 @@
+schema_version = 1
+
+[program]
+name = "sov-canary"
+kind = "service"
+runtime = "python"
+
+[limits]
+max_file_lines = 300
+max_src_lines = 1000
+max_test_lines = 1000
+
+[commands]
+test = ["python3", "-W", "error", "-m", "unittest", "discover", "-s", "tests", "-v"]
