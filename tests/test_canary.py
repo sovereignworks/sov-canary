@@ -42,6 +42,12 @@ class CanaryTests(unittest.TestCase):
         with urlopen(f"{self.base_url}/health", timeout=5) as response:
             self.assert_json_response(response, 200, {"ok": True})
 
+    def test_status(self):
+        with urlopen(f"{self.base_url}/status", timeout=5) as response:
+            self.assert_json_response(
+                response, 200, {"service": "sov-canary", "ok": True, "sha": SHA}
+            )
+
     def test_missing(self):
         with self.assertRaises(HTTPError) as raised:
             urlopen(f"{self.base_url}/missing", timeout=5)

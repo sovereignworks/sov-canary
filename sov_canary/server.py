@@ -21,7 +21,11 @@ def make_server(host: str = "127.0.0.1", port: int = 8089, *,
                 sha: str | None = None, nonce: str | None = None) -> ThreadingHTTPServer:
     sha = resolve_sha() if sha is None else sha
     nonce = os.environ.get("SOV_CANARY_NONCE") or secrets.token_hex(8) if nonce is None else nonce
-    routes = {"/version": (200, version_payload(sha, nonce)), "/health": (200, {"ok": True})}
+    routes = {
+        "/version": (200, version_payload(sha, nonce)),
+        "/health": (200, {"ok": True}),
+        "/status": (200, {"service": "sov-canary", "ok": True, "sha": sha}),
+    }
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
