@@ -24,6 +24,7 @@ def make_server(host: str = "127.0.0.1", port: int = 8089, *,
     routes = {
         "/version": (200, version_payload(sha, nonce)),
         "/health": (200, {"ok": True}),
+        "/ping": (200, {"pong": True, "service": "sov-canary", "sha": sha}),
         "/ready": (200, {"service": "sov-canary", "ready": True, "sha": sha}),
         "/status": (200, {"service": "sov-canary", "ok": True, "sha": sha}),
         "/info": (200, {
