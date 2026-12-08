@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -79,6 +80,57 @@ class CanaryTests(unittest.TestCase):
         mismatch = subprocess.run([SMOKE, "b" * 40, url], capture_output=True, text=True, timeout=10)
         self.assertEqual(mismatch.returncode, 1)
         self.assertIn("SHA mismatch", mismatch.stderr)
+
+    def assert_metrics(self, count, *, base_url=None, sha=SHA):
+        with urlopen(f"{base_url or self.base_url}/metrics", timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers["Content-Type"], "application/json")
+            body = response.read()
+            self.assertEqual(response.headers["Content-Length"], str(len(body)))
+            payload = json.loads(body)
+            self.assertIs(type(payload["requests_total"]), int)
+            self.assertEqual(payload, {"service": "sov-canary", "requests_total": count, "sha": sha})
+            return payload
+
+    def test_metrics_counts_itself_and_matches_version(self):
+        self.assert_metrics(1)
+        metrics = self.assert_metrics(2)
+        with urlopen(f"{self.base_url}/version", timeout=5) as response:
+            self.assertEqual(metrics["sha"], json.load(response)["sha"])
+
+    def test_metrics_counts_other_routes_and_missing_paths(self):
+        with urlopen(f"{self.base_url}/health", timeout=5) as response:
+            self.assert_json_response(response, 200, {"ok": True})
+        with self.assertRaises(HTTPError) as raised:
+            urlopen(f"{self.base_url}/nope", timeout=5)
+        with raised.exception as response:
+            self.assert_json_response(response, 404, {"error": "not_found"})
+        self.assert_metrics(3)
+
+    def test_metrics_counts_concurrent_gets(self):
+        def get_health():
+            with urlopen(f"{self.base_url}/health", timeout=10) as response:
+                self.assert_json_response(response, 200, {"ok": True})
+
+        with ThreadPoolExecutor(max_workers=50) as pool:
+            requests = [pool.submit(get_health) for _ in range(50)]
+            for request in requests:
+                request.result()
+        self.assert_metrics(51)
+
+    def test_metrics_isolates_server_instances(self):
+        self.assert_metrics(1)
+        with make_server(port=0, sha="other-sha") as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                other_url = f"http://127.0.0.1:{server.server_port}"
+                self.assert_metrics(1, base_url=other_url, sha="other-sha")
+                self.assert_metrics(2)
+                self.assert_metrics(2, base_url=other_url, sha="other-sha")
+            finally:
+                server.shutdown()
+                thread.join()
 
 
 class PingTests(unittest.TestCase):

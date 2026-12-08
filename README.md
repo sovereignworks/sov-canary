@@ -17,6 +17,12 @@ as JSON:
 {"service": "sov-canary", "endpoints": ["/health", "/version", "/status", "/info"], "sha": "<sha>"}
 ```
 
+`GET /metrics` returns HTTP 200 with JSON
+`{"service": "sov-canary", "requests_total": 1, "sha": "<sha>"}` on a fresh server.
+Each server instance starts its counter at zero and increments it under a lock
+for every handled GET, including `/metrics` itself and requests that return 404.
+The counter resets on restart, and the SHA matches `GET /version`.
+
 ## Run locally
 
 ```sh
