@@ -81,6 +81,29 @@ class CanaryTests(unittest.TestCase):
         self.assertIn("SHA mismatch", mismatch.stderr)
 
 
+class PingTests(unittest.TestCase):
+    def test_ping(self):
+        server = make_server(port=0, sha="abc123", nonce="n")
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        base_url = f"http://127.0.0.1:{server.server_port}"
+
+        with urlopen(f"{base_url}/ping", timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers["Content-Type"], "application/json")
+            body = response.read()
+            self.assertEqual(response.headers["Content-Length"], str(len(body)))
+            payload = json.loads(body)
+            self.assertEqual(payload, {"pong": True, "service": "sov-canary", "sha": "abc123"})
+            self.assertIs(payload["pong"], True)
+
+        with urlopen(f"{base_url}/version", timeout=5) as response:
+            self.assertEqual(payload["sha"], json.load(response)["sha"])
+
+
 class ResolveShaTests(unittest.TestCase):
     def test_version_file_and_environment_override(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ):

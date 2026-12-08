@@ -3,6 +3,8 @@
 A Python 3.12 standard-library HTTP service for SovWorks Story `3f8a42a3`.
 `GET /health` reports liveness. `GET /version` reports the service name, commit SHA,
 and a nonce generated at startup unless `SOV_CANARY_NONCE` is set.
+`GET /ping` returns HTTP 200 with `{"pong": true, "service": "sov-canary", "sha": "<sha>"}`
+using the same commit SHA as `GET /version`.
 `GET /ready` reports readiness with HTTP 200 and JSON
 `{"service": "sov-canary", "ready": true, "sha": "<sha>"}`, using the same commit
 SHA as `GET /version`.
