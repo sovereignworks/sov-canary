@@ -42,6 +42,14 @@ class CanaryTests(unittest.TestCase):
         with urlopen(f"{self.base_url}/health", timeout=5) as response:
             self.assert_json_response(response, 200, {"ok": True})
 
+    def test_ready(self):
+        with urlopen(f"{self.base_url}/ready", timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get_content_type(), "application/json")
+            payload = json.load(response)
+            self.assertEqual(payload, {"service": "sov-canary", "ready": True, "sha": SHA})
+            self.assertIs(payload["ready"], True)
+
     def test_status(self):
         with urlopen(f"{self.base_url}/status", timeout=5) as response:
             self.assert_json_response(
