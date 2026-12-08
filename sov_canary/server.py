@@ -1,6 +1,7 @@
 import json
 import os
 import secrets
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -21,6 +22,8 @@ def make_server(host: str = "127.0.0.1", port: int = 8089, *,
                 sha: str | None = None, nonce: str | None = None) -> ThreadingHTTPServer:
     sha = resolve_sha() if sha is None else sha
     nonce = os.environ.get("SOV_CANARY_NONCE") or secrets.token_hex(8) if nonce is None else nonce
+    requests_total = 0
+    requests_lock = threading.Lock()
     routes = {
         "/version": (200, version_payload(sha, nonce)),
         "/health": (200, {"ok": True}),
@@ -36,7 +39,16 @@ def make_server(host: str = "127.0.0.1", port: int = 8089, *,
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            status, payload = routes.get(self.path, (404, {"error": "not_found"}))
+            nonlocal requests_total
+            with requests_lock:
+                requests_total += 1
+                count = requests_total
+
+            if self.path == "/metrics":
+                status = 200
+                payload = {"service": "sov-canary", "requests_total": count, "sha": sha}
+            else:
+                status, payload = routes.get(self.path, (404, {"error": "not_found"}))
             body = json.dumps(payload).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
