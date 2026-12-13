@@ -23,6 +23,19 @@ Each server instance starts its counter at zero and increments it under a lock
 for every handled GET, including `/metrics` itself and requests that return 404.
 The counter resets on restart, and the SHA matches `GET /version`.
 
+`GET /diagnostics` shares the inclusive request count with `/metrics`. It reports
+counts by route and HTTP status, plus the total number of 429 responses. Unknown
+paths share the `<unmatched>` key. The `snapshot_sha256` digest covers the UTF-8
+JSON of all other fields with sorted keys and compact separators. Each successful
+diagnostics request counts itself, so successive reads change the digest.
+
+Rate limiting is disabled by default. For example, `make_server(rate_limit_rpm=60,
+burst=5)` gives each client IP five initial tokens and restores one token per
+second up to five. Omitting `burst` sets capacity to `rate_limit_rpm`. Both values
+must be positive when enabled. All GETs except `/health` and `/ready` require a
+token. A 429 reports the wait in seconds rounded to three decimals in the JSON
+body and rounded up to whole seconds in `Retry-After`.
+
 ## Run locally
 
 ```sh
