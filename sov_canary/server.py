@@ -1,9 +1,13 @@
 import json
+import math
 import os
 import secrets
-import threading
+import time
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from sov_canary.budget import DiagnosticsTracker, TokenBucketRateLimiter
 
 
 def version_payload(sha: str, nonce: str) -> dict:
@@ -18,41 +22,77 @@ def resolve_sha(version_file: Path | None = None) -> str:
     return path.read_text(encoding="utf-8").strip() if path.exists() else "dev"
 
 
-def make_server(host: str = "127.0.0.1", port: int = 8089, *,
-                sha: str | None = None, nonce: str | None = None) -> ThreadingHTTPServer:
+class _CanaryApp:
+    def __init__(self, sha: str, nonce: str, limiter: TokenBucketRateLimiter | None):
+        self.sha = sha
+        self.limiter = limiter
+        self.tracker = DiagnosticsTracker()
+        self.routes = {
+            "/version": (200, version_payload(sha, nonce)),
+            "/health": (200, {"ok": True}),
+            "/ping": (200, {"pong": True, "service": "sov-canary", "sha": sha}),
+            "/ready": (200, {"service": "sov-canary", "ready": True, "sha": sha}),
+            "/status": (200, {"service": "sov-canary", "ok": True, "sha": sha}),
+            "/info": (200, {
+                "service": "sov-canary",
+                "endpoints": ["/health", "/version", "/status", "/info"],
+                "sha": sha,
+            }),
+            "/metrics": (200, {}),
+            "/diagnostics": (200, {}),
+        }
+
+    def get(self, path: str, client_ip: str) -> tuple[int, dict, int | None]:
+        route = path if path in self.routes else "<unmatched>"
+        if self.limiter is not None and route not in ("/health", "/ready"):
+            allowed, retry_after = self.limiter.allow(client_ip)
+            if not allowed:
+                self.tracker.record(route, 429)
+                payload = {"error": "rate_limited", "retry_after_s": round(retry_after, 3)}
+                return 429, payload, math.ceil(retry_after)
+
+        status, payload = self.routes.get(route, (404, {"error": "not_found"}))
+        count = self.tracker.record(route, status)
+        if route == "/metrics":
+            payload = {"service": "sov-canary", "requests_total": count, "sha": self.sha}
+        elif route == "/diagnostics":
+            payload = self.tracker.snapshot("sov-canary", self.sha)
+        return status, payload, None
+
+
+def make_server(
+    host: str = "127.0.0.1",
+    port: int = 8089,
+    *,
+    sha: str | None = None,
+    nonce: str | None = None,
+    rate_limit_rpm: int | None = None,
+    burst: int | None = None,
+    clock: Callable[[], float] | None = None,
+) -> ThreadingHTTPServer:
     sha = resolve_sha() if sha is None else sha
-    nonce = os.environ.get("SOV_CANARY_NONCE") or secrets.token_hex(8) if nonce is None else nonce
-    requests_total = 0
-    requests_lock = threading.Lock()
-    routes = {
-        "/version": (200, version_payload(sha, nonce)),
-        "/health": (200, {"ok": True}),
-        "/ping": (200, {"pong": True, "service": "sov-canary", "sha": sha}),
-        "/ready": (200, {"service": "sov-canary", "ready": True, "sha": sha}),
-        "/status": (200, {"service": "sov-canary", "ok": True, "sha": sha}),
-        "/info": (200, {
-            "service": "sov-canary",
-            "endpoints": ["/health", "/version", "/status", "/info"],
-            "sha": sha,
-        }),
-    }
+    if nonce is None:
+        nonce = os.environ.get("SOV_CANARY_NONCE") or secrets.token_hex(8)
+    limiter = None
+    if rate_limit_rpm is not None:
+        limiter = TokenBucketRateLimiter(
+            rate_limit_rpm,
+            rate_limit_rpm if burst is None else burst,
+            time.monotonic if clock is None else clock,
+        )
+    app = _CanaryApp(sha, nonce, limiter)
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            nonlocal requests_total
-            with requests_lock:
-                requests_total += 1
-                count = requests_total
+            self._send_json(*app.get(self.path, self.client_address[0]))
 
-            if self.path == "/metrics":
-                status = 200
-                payload = {"service": "sov-canary", "requests_total": count, "sha": sha}
-            else:
-                status, payload = routes.get(self.path, (404, {"error": "not_found"}))
+        def _send_json(self, status: int, payload: dict, retry_after: int | None = None):
             body = json.dumps(payload).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
+            if retry_after is not None:
+                self.send_header("Retry-After", str(retry_after))
             self.end_headers()
             self.wfile.write(body)
 
