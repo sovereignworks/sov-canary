@@ -1,0 +1,4 @@
+schema_version = 1
+mode = "capability_budget"
+base_statements = 99999
+max_file_statements = 9999
