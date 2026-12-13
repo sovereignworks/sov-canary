@@ -58,7 +58,7 @@ def make_server(
         {
             "service": "sov-canary",
             "ok": True,
-            "endpoints": sorted([*routes, "/metrics", "/probe"]),
+            "endpoints": sorted([*routes, "/echo-headers", "/metrics", "/probe"]),
             "sha": sha,
         },
     )
@@ -73,6 +73,15 @@ def make_server(
             if self.path == "/metrics":
                 status = 200
                 payload = {"service": "sov-canary", "requests_total": count, "sha": sha}
+            elif self.path == "/echo-headers":
+                status = 200
+                payload = {
+                    "service": "sov-canary",
+                    "headers": {
+                        name.lower(): value for name, value in self.headers.items()
+                    },
+                    "sha": sha,
+                }
             else:
                 status, payload = routes.get(self.path, (404, {"error": "not_found"}))
             body = json.dumps(payload).encode("utf-8")

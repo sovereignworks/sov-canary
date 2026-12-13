@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from sov_canary.server import make_server, resolve_sha
 
@@ -71,6 +71,23 @@ class CanaryTests(unittest.TestCase):
                 },
             )
 
+    def test_echo_headers(self):
+        request = Request(
+            f"{self.base_url}/echo-headers", headers={"X-Phase3-Proof": "CaseSensitive"}
+        )
+        with urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get_content_type(), "application/json")
+            payload = json.load(response)
+            headers = payload["headers"]
+            self.assertEqual(
+                payload, {"service": "sov-canary", "headers": headers, "sha": SHA}
+            )
+            self.assertEqual(headers["x-phase3-proof"], "CaseSensitive")
+            self.assertEqual(headers["host"], f"127.0.0.1:{self.server.server_port}")
+            for name in headers:
+                self.assertEqual(name, name.lower())
+
     def test_probe_lists_all_get_routes(self):
         with urlopen(f"{self.base_url}/probe", timeout=5) as response:
             self.assertEqual(response.status, 200)
@@ -83,6 +100,7 @@ class CanaryTests(unittest.TestCase):
                     "service": "sov-canary",
                     "ok": True,
                     "endpoints": [
+                        "/echo-headers",
                         "/health",
                         "/info",
                         "/metrics",
