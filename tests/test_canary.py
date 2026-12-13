@@ -8,11 +8,21 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from sov_canary.server import make_server, resolve_sha
 
 
+ENDPOINTS = [
+    "/health",
+    "/info",
+    "/metrics",
+    "/ping",
+    "/probe",
+    "/ready",
+    "/status",
+    "/version",
+]
 SHA = "a" * 40
 VERSION = {"service": "sov-canary", "sha": SHA, "nonce": "n123"}
 SMOKE = Path(__file__).resolve().parent.parent / "scripts" / "smoke.sh"
@@ -35,6 +45,41 @@ class CanaryTests(unittest.TestCase):
         self.assertEqual(response.headers.get_content_type(), "application/json")
         self.assertEqual(json.load(response), payload)
 
+    def test_request_id_preserved_on_all_routes(self):
+        request_id = "Az0_-" + "x" * 59
+        for path in ENDPOINTS:
+            request = Request(
+                self.base_url + path, headers={"X-Request-Id": request_id}
+            )
+            with self.subTest(path=path), urlopen(request, timeout=5) as response:
+                self.assertEqual(response.headers.get_all("X-Request-Id"), [request_id])
+                response.read()
+
+    def test_probe(self):
+        request = Request(f"{self.base_url}/probe", headers={"X-Request-Id": "Z"})
+        with urlopen(request, timeout=5) as response:
+            self.assertEqual(response.headers["X-Request-Id"], "Z")
+            self.assert_json_response(
+                response,
+                200,
+                {
+                    "service": "sov-canary",
+                    "ok": True,
+                    "sha": SHA,
+                    "request_id": "Z",
+                    "endpoints": ENDPOINTS,
+                },
+            )
+
+    def test_probe_generates_request_id_for_missing_or_invalid_header(self):
+        for value in (None, "", "a" * 65, "bad id", "bad.id", "café"):
+            headers = {} if value is None else {"X-Request-Id": value}
+            request = Request(f"{self.base_url}/probe", headers=headers)
+            with self.subTest(value=value), urlopen(request, timeout=5) as response:
+                request_id = response.headers["X-Request-Id"]
+                self.assertRegex(request_id, r"^[0-9a-f]{16}$")
+                self.assertEqual(json.load(response)["request_id"], request_id)
+
     def test_version(self):
         with urlopen(f"{self.base_url}/version", timeout=5) as response:
             self.assert_json_response(response, 200, VERSION)
@@ -48,7 +93,9 @@ class CanaryTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers.get_content_type(), "application/json")
             payload = json.load(response)
-            self.assertEqual(payload, {"service": "sov-canary", "ready": True, "sha": SHA})
+            self.assertEqual(
+                payload, {"service": "sov-canary", "ready": True, "sha": SHA}
+            )
             self.assertIs(payload["ready"], True)
 
     def test_status(self):
@@ -59,25 +106,34 @@ class CanaryTests(unittest.TestCase):
 
     def test_info(self):
         with urlopen(f"{self.base_url}/info", timeout=5) as response:
-            self.assert_json_response(response, 200, {
-                "service": "sov-canary",
-                "endpoints": ["/health", "/version", "/status", "/info"],
-                "sha": SHA,
-            })
+            self.assert_json_response(
+                response,
+                200,
+                {
+                    "service": "sov-canary",
+                    "endpoints": ["/health", "/version", "/status", "/info"],
+                    "sha": SHA,
+                },
+            )
 
     def test_missing(self):
         with self.assertRaises(HTTPError) as raised:
             urlopen(f"{self.base_url}/missing", timeout=5)
         with raised.exception as response:
+            self.assertRegex(response.headers["X-Request-Id"], r"^[0-9a-f]{16}$")
             self.assert_json_response(response, 404, {"error": "not_found"})
 
     def test_smoke(self):
         url = f"{self.base_url}/version"
-        match = subprocess.run([SMOKE, SHA, url], capture_output=True, text=True, timeout=10)
+        match = subprocess.run(
+            [SMOKE, SHA, url], capture_output=True, text=True, timeout=10
+        )
         self.assertEqual(match.returncode, 0, match.stderr)
         self.assertEqual(json.loads(match.stdout), VERSION)
 
-        mismatch = subprocess.run([SMOKE, "b" * 40, url], capture_output=True, text=True, timeout=10)
+        mismatch = subprocess.run(
+            [SMOKE, "b" * 40, url], capture_output=True, text=True, timeout=10
+        )
         self.assertEqual(mismatch.returncode, 1)
         self.assertIn("SHA mismatch", mismatch.stderr)
 
@@ -89,7 +145,9 @@ class CanaryTests(unittest.TestCase):
             self.assertEqual(response.headers["Content-Length"], str(len(body)))
             payload = json.loads(body)
             self.assertIs(type(payload["requests_total"]), int)
-            self.assertEqual(payload, {"service": "sov-canary", "requests_total": count, "sha": sha})
+            self.assertEqual(
+                payload, {"service": "sov-canary", "requests_total": count, "sha": sha}
+            )
             return payload
 
     def test_metrics_counts_itself_and_matches_version(self):
@@ -149,7 +207,9 @@ class PingTests(unittest.TestCase):
             body = response.read()
             self.assertEqual(response.headers["Content-Length"], str(len(body)))
             payload = json.loads(body)
-            self.assertEqual(payload, {"pong": True, "service": "sov-canary", "sha": "abc123"})
+            self.assertEqual(
+                payload, {"pong": True, "service": "sov-canary", "sha": "abc123"}
+            )
             self.assertIs(payload["pong"], True)
 
         with urlopen(f"{base_url}/version", timeout=5) as response:

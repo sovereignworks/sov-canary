@@ -23,6 +23,26 @@ Each server instance starts its counter at zero and increments it under a lock
 for every handled GET, including `/metrics` itself and requests that return 404.
 The counter resets on restart, and the SHA matches `GET /version`.
 
+## Probe and request IDs
+
+Every GET response, including a 404, carries an `X-Request-Id` header. The server
+echoes incoming values matching `^[A-Za-z0-9_-]{1,64}$` unchanged. For missing
+or invalid values, it generates 16 lowercase hexadecimal characters.
+
+`GET /probe` returns HTTP 200 with the same request ID in the header and JSON
+body, the SHA from `/version`, and a sorted list of all supported endpoints.
+For example, a request with `X-Request-Id: deploy_42` returns
+
+```json
+{
+  "service": "sov-canary",
+  "ok": true,
+  "sha": "<sha>",
+  "request_id": "deploy_42",
+  "endpoints": ["/health", "/info", "/metrics", "/ping", "/probe", "/ready", "/status", "/version"]
+}
+```
+
 ## Run locally
 
 ```sh
