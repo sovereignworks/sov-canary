@@ -48,7 +48,9 @@ class CanaryTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers.get_content_type(), "application/json")
             payload = json.load(response)
-            self.assertEqual(payload, {"service": "sov-canary", "ready": True, "sha": SHA})
+            self.assertEqual(
+                payload, {"service": "sov-canary", "ready": True, "sha": SHA}
+            )
             self.assertIs(payload["ready"], True)
 
     def test_status(self):
@@ -59,11 +61,40 @@ class CanaryTests(unittest.TestCase):
 
     def test_info(self):
         with urlopen(f"{self.base_url}/info", timeout=5) as response:
-            self.assert_json_response(response, 200, {
-                "service": "sov-canary",
-                "endpoints": ["/health", "/version", "/status", "/info"],
-                "sha": SHA,
-            })
+            self.assert_json_response(
+                response,
+                200,
+                {
+                    "service": "sov-canary",
+                    "endpoints": ["/health", "/version", "/status", "/info"],
+                    "sha": SHA,
+                },
+            )
+
+    def test_probe_lists_all_get_routes(self):
+        with urlopen(f"{self.base_url}/probe", timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get_content_type(), "application/json")
+            payload = json.load(response)
+            self.assertIs(payload["ok"], True)
+            self.assertEqual(
+                payload,
+                {
+                    "service": "sov-canary",
+                    "ok": True,
+                    "endpoints": [
+                        "/health",
+                        "/info",
+                        "/metrics",
+                        "/ping",
+                        "/probe",
+                        "/ready",
+                        "/status",
+                        "/version",
+                    ],
+                    "sha": SHA,
+                },
+            )
 
     def test_missing(self):
         with self.assertRaises(HTTPError) as raised:
@@ -73,11 +104,15 @@ class CanaryTests(unittest.TestCase):
 
     def test_smoke(self):
         url = f"{self.base_url}/version"
-        match = subprocess.run([SMOKE, SHA, url], capture_output=True, text=True, timeout=10)
+        match = subprocess.run(
+            [SMOKE, SHA, url], capture_output=True, text=True, timeout=10
+        )
         self.assertEqual(match.returncode, 0, match.stderr)
         self.assertEqual(json.loads(match.stdout), VERSION)
 
-        mismatch = subprocess.run([SMOKE, "b" * 40, url], capture_output=True, text=True, timeout=10)
+        mismatch = subprocess.run(
+            [SMOKE, "b" * 40, url], capture_output=True, text=True, timeout=10
+        )
         self.assertEqual(mismatch.returncode, 1)
         self.assertIn("SHA mismatch", mismatch.stderr)
 
@@ -89,7 +124,9 @@ class CanaryTests(unittest.TestCase):
             self.assertEqual(response.headers["Content-Length"], str(len(body)))
             payload = json.loads(body)
             self.assertIs(type(payload["requests_total"]), int)
-            self.assertEqual(payload, {"service": "sov-canary", "requests_total": count, "sha": sha})
+            self.assertEqual(
+                payload, {"service": "sov-canary", "requests_total": count, "sha": sha}
+            )
             return payload
 
     def test_metrics_counts_itself_and_matches_version(self):
@@ -149,7 +186,9 @@ class PingTests(unittest.TestCase):
             body = response.read()
             self.assertEqual(response.headers["Content-Length"], str(len(body)))
             payload = json.loads(body)
-            self.assertEqual(payload, {"pong": True, "service": "sov-canary", "sha": "abc123"})
+            self.assertEqual(
+                payload, {"pong": True, "service": "sov-canary", "sha": "abc123"}
+            )
             self.assertIs(payload["pong"], True)
 
         with urlopen(f"{base_url}/version", timeout=5) as response:
