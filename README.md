@@ -23,6 +23,18 @@ Each server instance starts its counter at zero and increments it under a lock
 for every handled GET, including `/metrics` itself and requests that return 404.
 The counter resets on restart, and the SHA matches `GET /version`.
 
+`GET /echo-headers` returns HTTP 200 with the deployment SHA and only the
+supplied `Accept`, `User-Agent`, and valid `X-Request-Id` headers, using lowercase keys.
+
+```json
+{"service": "sov-canary", "sha": "<sha>", "request_id_valid": true, "headers": {"x-request-id": "Trace_9-a", "accept": "application/json", "user-agent": "canary/1"}}
+```
+
+Exactly one `X-Request-Id` must match `^[A-Za-z0-9_-]{1,64}$`. Missing, repeated,
+or invalid IDs set `request_id_valid` to `false` and leave `x-request-id` out of
+`headers`. The endpoint never echoes `Authorization`, `Cookie`, `X-Api-Key`,
+or `Proxy-Authorization`.
+
 ## Run locally
 
 ```sh

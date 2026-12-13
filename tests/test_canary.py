@@ -5,13 +5,13 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from sov_canary.server import make_server, resolve_sha
-
 
 SHA = "a" * 40
 VERSION = {"service": "sov-canary", "sha": SHA, "nonce": "n123"}
@@ -48,7 +48,9 @@ class CanaryTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers.get_content_type(), "application/json")
             payload = json.load(response)
-            self.assertEqual(payload, {"service": "sov-canary", "ready": True, "sha": SHA})
+            self.assertEqual(
+                payload, {"service": "sov-canary", "ready": True, "sha": SHA}
+            )
             self.assertIs(payload["ready"], True)
 
     def test_status(self):
@@ -59,11 +61,72 @@ class CanaryTests(unittest.TestCase):
 
     def test_info(self):
         with urlopen(f"{self.base_url}/info", timeout=5) as response:
-            self.assert_json_response(response, 200, {
-                "service": "sov-canary",
-                "endpoints": ["/health", "/version", "/status", "/info"],
-                "sha": SHA,
-            })
+            self.assert_json_response(
+                response,
+                200,
+                {
+                    "service": "sov-canary",
+                    "endpoints": ["/health", "/version", "/status", "/info"],
+                    "sha": SHA,
+                },
+            )
+
+    def assert_echo(self, headers, expected):
+        connection = HTTPConnection(*self.server.server_address, timeout=5)
+        try:
+            connection.putrequest("GET", "/echo-headers")
+            for name, value in headers:
+                connection.putheader(name, value)
+            connection.endheaders()
+            with connection.getresponse() as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(
+                    response.headers.get_content_type(), "application/json"
+                )
+                payload = json.load(response)
+                self.assertEqual(
+                    set(payload), {"service", "sha", "request_id_valid", "headers"}
+                )
+                self.assertEqual(payload["service"], "sov-canary")
+                self.assertEqual(payload["sha"], SHA)
+                self.assertIs(payload["request_id_valid"], "x-request-id" in expected)
+                self.assertEqual(payload["headers"], expected)
+        finally:
+            connection.close()
+
+    def test_echo_headers_only_returns_allowlisted_fields(self):
+        self.assert_echo(
+            [
+                ("X-Request-ID", "Trace_9-a"),
+                ("ACCEPT", "application/json"),
+                ("User-Agent", "canary/1"),
+                ("Authorization", "Bearer private-token"),
+                ("Cookie", "session=private-cookie"),
+                ("X-Api-Key", "private-key"),
+                ("Proxy-Authorization", "Basic private-proxy"),
+                ("X-Other", "unlisted"),
+            ],
+            {
+                "x-request-id": "Trace_9-a",
+                "accept": "application/json",
+                "user-agent": "canary/1",
+            },
+        )
+
+    def test_echo_headers_request_id_boundaries(self):
+        for value in ("a", "Z" * 64):
+            with self.subTest(value=value):
+                self.assert_echo([("x-request-id", value)], {"x-request-id": value})
+
+    def test_echo_headers_omits_missing_invalid_or_repeated_ids(self):
+        self.assert_echo([], {})
+        self.assert_echo([("X-Request-Id", "first"), ("x-request-id", "second")], {})
+        for value in ("", "a" * 65, "two words", "bad.id", "café"):
+            with self.subTest(value=value):
+                self.assert_echo(
+                    [("X-Request-Id", value), ("Accept", "text/plain")],
+                    {"accept": "text/plain"},
+                )
 
     def test_missing(self):
         with self.assertRaises(HTTPError) as raised:
@@ -73,11 +136,19 @@ class CanaryTests(unittest.TestCase):
 
     def test_smoke(self):
         url = f"{self.base_url}/version"
-        match = subprocess.run([SMOKE, SHA, url], capture_output=True, text=True, timeout=10)
+        match = subprocess.run(
+            [SMOKE, SHA, url], check=False, capture_output=True, text=True, timeout=10
+        )
         self.assertEqual(match.returncode, 0, match.stderr)
         self.assertEqual(json.loads(match.stdout), VERSION)
 
-        mismatch = subprocess.run([SMOKE, "b" * 40, url], capture_output=True, text=True, timeout=10)
+        mismatch = subprocess.run(
+            [SMOKE, "b" * 40, url],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
         self.assertEqual(mismatch.returncode, 1)
         self.assertIn("SHA mismatch", mismatch.stderr)
 
@@ -89,7 +160,9 @@ class CanaryTests(unittest.TestCase):
             self.assertEqual(response.headers["Content-Length"], str(len(body)))
             payload = json.loads(body)
             self.assertIs(type(payload["requests_total"]), int)
-            self.assertEqual(payload, {"service": "sov-canary", "requests_total": count, "sha": sha})
+            self.assertEqual(
+                payload, {"service": "sov-canary", "requests_total": count, "sha": sha}
+            )
             return payload
 
     def test_metrics_counts_itself_and_matches_version(self):
@@ -149,7 +222,9 @@ class PingTests(unittest.TestCase):
             body = response.read()
             self.assertEqual(response.headers["Content-Length"], str(len(body)))
             payload = json.loads(body)
-            self.assertEqual(payload, {"pong": True, "service": "sov-canary", "sha": "abc123"})
+            self.assertEqual(
+                payload, {"pong": True, "service": "sov-canary", "sha": "abc123"}
+            )
             self.assertIs(payload["pong"], True)
 
         with urlopen(f"{base_url}/version", timeout=5) as response:
