@@ -1,9 +1,16 @@
 import json
+import math
 import os
 import secrets
-import threading
+import time
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+if __package__:
+    from .budget import DiagnosticsTracker, RateLimiter
+else:  # Direct execution of server.py
+    from budget import DiagnosticsTracker, RateLimiter
 
 
 def version_payload(sha: str, nonce: str) -> dict:
@@ -19,11 +26,19 @@ def resolve_sha(version_file: Path | None = None) -> str:
 
 
 def make_server(host: str = "127.0.0.1", port: int = 8089, *,
-                sha: str | None = None, nonce: str | None = None) -> ThreadingHTTPServer:
+                sha: str | None = None, nonce: str | None = None,
+                rate_limit_rpm: int | None = None, burst: int | None = None,
+                clock: Callable[[], float] | None = None) -> ThreadingHTTPServer:
     sha = resolve_sha() if sha is None else sha
     nonce = os.environ.get("SOV_CANARY_NONCE") or secrets.token_hex(8) if nonce is None else nonce
-    requests_total = 0
-    requests_lock = threading.Lock()
+    tracker = DiagnosticsTracker()
+    limiter = None
+    if rate_limit_rpm is not None:
+        limiter = RateLimiter(
+            rate_limit_rpm,
+            rate_limit_rpm if burst is None else burst,
+            time.monotonic if clock is None else clock,
+        )
     routes = {
         "/version": (200, version_payload(sha, nonce)),
         "/health": (200, {"ok": True}),
@@ -39,20 +54,30 @@ def make_server(host: str = "127.0.0.1", port: int = 8089, *,
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            nonlocal requests_total
-            with requests_lock:
-                requests_total += 1
-                count = requests_total
+            allowed, retry_after = True, 0.0
+            if limiter is not None and self.path not in ("/health", "/ready"):
+                allowed, retry_after = limiter.allow(self.client_address[0])
 
-            if self.path == "/metrics":
+            if not allowed:
+                status = 429
+                payload = {"error": "rate_limited", "retry_after_s": round(retry_after, 3)}
+            elif self.path in ("/metrics", "/diagnostics"):
                 status = 200
-                payload = {"service": "sov-canary", "requests_total": count, "sha": sha}
             else:
                 status, payload = routes.get(self.path, (404, {"error": "not_found"}))
+
+            count = tracker.record(self.path, status)
+            if status == 200 and self.path == "/metrics":
+                payload = {"service": "sov-canary", "requests_total": count, "sha": sha}
+            elif status == 200 and self.path == "/diagnostics":
+                payload = tracker.snapshot("sov-canary", sha)
+
             body = json.dumps(payload).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
+            if status == 429:
+                self.send_header("Retry-After", str(max(1, math.ceil(retry_after))))
             self.end_headers()
             self.wfile.write(body)
 
