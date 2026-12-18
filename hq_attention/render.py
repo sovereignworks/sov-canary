@@ -36,7 +36,7 @@ a {
   text-underline-offset: .2em;
 }
 a:hover { background: #c7e4dc; }
-a:focus-visible, article:target { outline: 3px solid #1164ad; outline-offset: 3px; }
+a:focus-visible, article:target, .detail:target { outline: 3px solid #1164ad; outline-offset: 3px; }
 article {
   margin-bottom: .85rem;
   padding: 1rem;
@@ -45,6 +45,7 @@ article {
   border-radius: .9rem;
   scroll-margin: 1rem;
 }
+.detail { scroll-margin: 1rem; }
 article a { margin-top: .8rem; font-size: .9rem; }
 .lane { color: #166054; font-weight: 700; font-size: .9rem; }
 .late { color: #963812; }
@@ -52,6 +53,18 @@ article a { margin-top: .8rem; font-size: .9rem; }
 @media (min-width: 48rem) {
   main { padding: 2rem; }
   article { padding: 1.35rem; }
+}
+@media print {
+  body { background: white; color: black; font-size: 11pt; }
+  main, article { padding: 0; border: none; }
+  nav, article > a { display: none; }
+  main:has(.detail:target) > header,
+  main:has(.detail:target) > section:not(:has(.detail:target)),
+  main:has(.detail:target) h2,
+  main:has(.detail:target) article:not(:has(.detail:target)),
+  main:has(.detail:target) .lane { display: none; }
+  .detail:target { outline: none; }
+  h3, strong { break-after: avoid; }
 }
 """
 
@@ -62,11 +75,22 @@ def _text(value, fallback=""):
     return escape(str(value))
 
 
-def _details(row):
+def _slug_attribute(slug):
+    # Preserve line breaks through HTML attribute parsing.
+    return escape(str(slug), quote=False).translate({
+        ord('"'): "&#34;", ord("'"): "&#39;", ord("\r"): "&#13;", ord("\n"): "&#10;",
+    })
+
+
+def _details(row, detail_id, slug, title):
     action = _text(row["next_action"], "No next action supplied")
     owner = _text(row["owner"], "Unspecified")
     actor = _text(row["next_actor"], "Unspecified")
     parts = [
+        f'<div class="detail" data-slug="{slug}" id="{detail_id}" '
+        f'role="region" aria-labelledby="title-{detail_id}">',
+        f'<h3 id="title-{detail_id}">{title}</h3>',
+        f'<p class="meta">Slug {_text(row["slug"])}</p>',
         f"<p><strong>Next action</strong> {action}</p>",
         f'<p class="meta">Owner {owner} · Next actor {actor}</p>',
     ]
@@ -81,25 +105,31 @@ def _details(row):
     items = "".join(f"<li>{reason}</li>" for reason in reasons if reason)
     if items:
         parts.append(f"<p><strong>Reasons</strong></p><ul>{items}</ul>")
-    return "".join(parts)
+    groups = " · ".join(_text(group) for group in row["groups"])
+    parts.append(f'<p class="meta">Groups {groups}</p>')
+    parts.append('<nav><a href="#mark">Back to Mark</a><a href="#hq">Back to HQ</a></nav>')
+    return "".join(parts) + "</div>"
 
 
 def _article(row, index, view, label, *, shared, full):
-    slug = _text(row["slug"])
-    title = _text(row["title"], slug)
+    slug = _slug_attribute(row["slug"])
+    title = _text(row["title"], _text(row["slug"]))
+    detail_id = f"detail-{index}"
     style = "lane late" if "overdue" in row["groups"] and view == "mark" else "lane"
     parts = [
         f'<article data-slug="{slug}" id="{view}-{index}">',
         f'<div class="{style}">{label}</div>',
-        f"<h3>{title}</h3>",
     ]
+    if not full:
+        parts.append(f"<h3>{title}</h3>")
+    link = "View handoff" if full else "Full details"
+    parts.append(f'<a href="#{detail_id}">{link}</a>')
     if full:
-        parts.append(_details(row))
+        parts.append(_details(row, detail_id, slug, title))
     if shared:
         other = "hq" if view == "mark" else "mark"
         name = "HQ" if other == "hq" else "Mark"
-        link = f"Also in {name}" if full else f"Full details in {name}"
-        parts.append(f'<a href="#{other}-{index}">{link}</a>')
+        parts.append(f'<a href="#{other}-{index}">Also in {name}</a>')
     return "".join(parts) + "</article>"
 
 
