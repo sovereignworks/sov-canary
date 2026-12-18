@@ -162,6 +162,11 @@ def render(snapshot: dict, *, as_of: str, view: str = "all", query: str = "") ->
     """Display supplied lane memberships without deriving urgency from dates."""
     if view not in ("all", "mark", "hq"):
         raise ValueError(f"Unknown view: {view!r}")
+    coverage = ""
+    if "open_waits" in snapshot:
+        coverage = '<p class="meta">Wait coverage · Full (all open waits)</p>'
+    elif "stuck" in snapshot:
+        coverage = '<p class="meta">Wait coverage · Selected waits only</p>'
     term = query.lower()
     total = 0
     actions, notices, work, follow = [], [], [], []
@@ -217,6 +222,7 @@ def render(snapshot: dict, *, as_of: str, view: str = "all", query: str = "") ->
 <header>
 <h1>Attention board</h1>
 <p class="meta" id="total" role="status">As of {_text(as_of)} · {total} {"matter" if total == 1 else "matters"}</p>
+{coverage}
 <div class="controls">
 <label for="view">View<select id="view">
 <option value="all">All shown</option><option value="mark">Mark</option><option value="hq">HQ</option>
