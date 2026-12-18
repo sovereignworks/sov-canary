@@ -40,10 +40,11 @@ def project(snapshot: dict) -> list[dict]:
                     record["reasons"].append(deepcopy(reason))
 
     # Keep the original record shape for snapshots without follow-up evidence.
-    if "stuck" in snapshot:
+    source = "open_waits" if "open_waits" in snapshot else "stuck"
+    if source in snapshot:
         for record in records.values():
             record["waits"] = []
-        for entry in snapshot.get("stuck") or ():
+        for entry in snapshot[source] or ():
             record = records.get(entry.get("matter"))
             if record is None:
                 continue
