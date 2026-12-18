@@ -4,77 +4,7 @@ import json
 from html import escape
 
 from .project import project
-
-
-_STYLE = """
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  background: #f4f6f5;
-  color: #172f36;
-  font: 1rem/1.55 system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-main { max-width: 46rem; margin: auto; padding: 1rem; }
-h1, h2, h3 { line-height: 1.25; margin: 0; }
-h1 { font-size: 2rem; letter-spacing: -.035em; }
-h2 { margin: 2rem 0 .75rem; }
-h3 { font-size: 1.2rem; margin-top: .3rem; }
-p, ul { margin: .5rem 0 0; }
-ul { padding-left: 1.25rem; }
-[hidden] { display: none !important; }
-select, input, button {
-  font: inherit; min-height: 44px; min-width: 44px; max-width: 100%;
-  padding: .4rem .65rem; border: 1px solid #485e65; border-radius: .5rem;
-}
-label { display: grid; }
-.controls { align-items: end; }
-.controls, nav { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
-a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  min-width: 44px;
-  max-width: 100%;
-  padding: .5rem .85rem;
-  border-radius: 1.5rem;
-  background: #dceee9;
-  color: #09544b;
-  font-weight: 600;
-  text-underline-offset: .2em;
-}
-a:hover { background: #c7e4dc; }
-a:focus-visible, article:target, .detail:target { outline: 3px solid #1164ad; outline-offset: 3px; }
-article {
-  margin-bottom: .85rem;
-  padding: 1rem;
-  background: white;
-  border: 1px solid #d5dfdd;
-  border-radius: .9rem;
-  scroll-margin: 1rem;
-}
-.detail { scroll-margin: 1rem; }
-article a { margin-top: .8rem; font-size: .9rem; }
-.lane { color: #166054; font-weight: 700; font-size: .9rem; }
-.late { color: #963812; }
-.meta { color: #485e65; }
-@media (min-width: 48rem) {
-  main { padding: 2rem; }
-  article { padding: 1.35rem; }
-}
-@media print {
-  body { background: white; color: black; font-size: 11pt; }
-  main, article { padding: 0; border: none; }
-  .controls, nav, article > a { display: none; }
-  main:has(.detail:target) > header,
-  main:has(.detail:target) > section:not(:has(.detail:target)),
-  main:has(.detail:target) h2,
-  main:has(.detail:target) article:not(:has(.detail:target)),
-  main:has(.detail:target) .lane { display: none; }
-  .detail:target { outline: none; }
-  h3, strong { break-after: avoid; }
-}
-"""
+from .styles import STYLE
 
 
 # Fixed load handler keeps the document script-element free. Capture the original
@@ -106,6 +36,13 @@ function narrow() {
     if (!full) title.hidden = view.value !== 'all';
     if ((full || view.value !== 'all') && detail.parentElement !== card)
       card.insertBefore(detail, other);
+  }
+  const jump = byId('first-action');
+  if (jump) {
+    const first = lanes.action[0];
+    jump.hidden = !first;
+    if (first) jump.href = '#' + first.id;
+    else jump.removeAttribute('href');
   }
   const total = visible.size;
   byId('total').textContent = prefix + total + (total === 1 ? ' matter' : ' matters');
@@ -159,8 +96,8 @@ def _details(row, detail_id, slug, title):
         f'<div class="detail" data-slug="{slug}" id="{detail_id}" '
         f'data-fields="{fields}" role="region" aria-labelledby="title-{detail_id}">',
         f'<h3 id="title-{detail_id}">{title}</h3>',
-        f'<p class="meta">Slug {_text(row["slug"])}</p>',
         f"<p><strong>Next action</strong> {action}</p>",
+        f'<p class="meta">Slug {_text(row["slug"])}</p>',
         f'<p class="meta">Owner {owner} · Next actor {actor}</p>',
     ]
     facts = []
@@ -218,6 +155,7 @@ def render(snapshot: dict, *, as_of: str, view: str = "all", query: str = "") ->
     term = query.lower()
     total = 0
     actions, notices, work, follow = [], [], [], []
+    jump = ""
     follow_count = 0
     notice_target, follow_target = "mark", "hq"
     for index, row in enumerate(project(snapshot)):
@@ -233,6 +171,8 @@ def render(snapshot: dict, *, as_of: str, view: str = "all", query: str = "") ->
             label = "Action needed" if actionable else "Informational notice"
             if "overdue" in groups:
                 label += " · Overdue"
+            if actionable and not actions:
+                jump = f'<a id="first-action" href="#mark-{index}">Jump to first action</a>'
             if not actionable and not notices:
                 notice_target = f"mark-{index}"
             lane = actions if actionable else notices
@@ -260,7 +200,7 @@ def render(snapshot: dict, *, as_of: str, view: str = "all", query: str = "") ->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Attention board</title>
-<style>{_STYLE}</style>
+<style>{STYLE}</style>
 </head>
 <body onload="{escape(_FOCUS)}">
 <main>
@@ -280,6 +220,7 @@ def render(snapshot: dict, *, as_of: str, view: str = "all", query: str = "") ->
 <a href="#{notice_target}" id="notice-count" data-label="Notices">Notices · {len(notices)}</a>
 <a href="#hq" id="work-count" data-label="HQ work">HQ work · {len(work)}</a>
 <a href="#{follow_target}" id="follow-count" data-label="Follow-up">Follow-up · {follow_count}</a>
+{jump}
 </nav>
 </header>
 <section id="mark" aria-labelledby="mark-count">
