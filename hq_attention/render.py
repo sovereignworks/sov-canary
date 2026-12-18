@@ -1,6 +1,7 @@
 """Self-contained attention board for a projected HQ snapshot."""
 
 import json
+import re
 from html import escape
 
 from .project import project
@@ -100,6 +101,18 @@ def _slug_attribute(slug):
     })
 
 
+def _display_reasons(reasons):
+    redundant = set()
+    for reason in reasons:
+        if isinstance(reason, str):
+            match = re.fullmatch(r"HQ is on it, (deadline [0-9]{4}-[0-9]{2}-[0-9]{2})", reason)
+            if match:
+                redundant.add(match[1])
+    for reason in reasons:
+        if not isinstance(reason, str) or reason not in redundant:
+            yield _text(reason)
+
+
 def _details(row, detail_id, slug, title):
     fields = escape(json.dumps(_fields(row), ensure_ascii=False))
     action = _text(row["next_action"], "No next action supplied")
@@ -120,7 +133,7 @@ def _details(row, detail_id, slug, title):
             facts.append(f"{field.title()} {value}")
     if facts:
         parts.append(f'<p class="meta">{" · ".join(facts)}</p>')
-    reasons = [_text(reason) for reason in row["reasons"]]
+    reasons = _display_reasons(row["reasons"])
     items = "".join(f"<li>{reason}</li>" for reason in reasons if reason)
     if items:
         parts.append(f"<p><strong>Reasons</strong></p><ul>{items}</ul>")
