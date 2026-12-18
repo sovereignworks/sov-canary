@@ -45,7 +45,8 @@ a {
   text-underline-offset: .2em;
 }
 a:hover { background: #c7e4dc; }
-a:focus-visible, article:target, .detail:target { outline: 3px solid #1164ad; outline-offset: 3px; }
+a:focus-visible, select:focus-visible, input:focus-visible, button:focus-visible,
+article:target, .detail:target { outline: 3px solid #1164ad; outline-offset: 3px; }
 article {
   margin-bottom: .85rem;
   padding: 1rem;
