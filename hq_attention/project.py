@@ -37,6 +37,18 @@ def project(snapshot: dict) -> list[dict]:
                 record["groups"].append(group)
             for reason in row.get("reasons", ()):
                 if reason not in record["reasons"]:
-                    record["reasons"].append(reason)
+                    record["reasons"].append(deepcopy(reason))
+
+    # Keep the original record shape for snapshots without follow-up evidence.
+    if "stuck" in snapshot:
+        for record in records.values():
+            record["waits"] = []
+        for entry in snapshot.get("stuck") or ():
+            record = records.get(entry.get("matter"))
+            if record is None:
+                continue
+            wait = {key: entry.get(key) for key in ("what", "counterparty", "days")}
+            if wait not in record["waits"]:
+                record["waits"].append(deepcopy(wait))
 
     return list(records.values())

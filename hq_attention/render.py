@@ -131,7 +131,10 @@ byId('clear').addEventListener('click', () => {
 
 def _fields(row):
     values = [row[key] for key in ("title", "slug", "owner", "next_actor", "next_action")]
-    return [str(value).lower() for value in values + row["reasons"] if value is not None]
+    values.extend(row["reasons"])
+    for wait in row.get("waits", ()):
+        values.extend((wait["what"], wait["counterparty"]))
+    return [str(value).lower() for value in values if value is not None]
 
 
 def _text(value, fallback=""):
@@ -171,6 +174,15 @@ def _details(row, detail_id, slug, title):
     items = "".join(f"<li>{reason}</li>" for reason in reasons if reason)
     if items:
         parts.append(f"<p><strong>Reasons</strong></p><ul>{items}</ul>")
+    if row.get("waits"):
+        parts.append("<p><strong>Waiting for</strong></p><ul>")
+        for wait in row["waits"]:
+            facts = [_text(wait["what"]), _text(wait["counterparty"])]
+            days = _text(wait["days"])
+            if days:
+                facts.append(f"{days} day" if days == "1" else f"{days} days")
+            parts.append("<li>" + " · ".join(filter(None, facts)) + "</li>")
+        parts.append("</ul>")
     groups = " · ".join(_text(group) for group in row["groups"])
     parts.append(f'<p class="meta">Groups {groups}</p>')
     parts.append('<nav><a href="#mark">Back to Mark</a><a href="#hq">Back to HQ</a></nav>')
