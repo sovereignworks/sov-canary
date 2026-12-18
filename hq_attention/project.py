@@ -48,6 +48,8 @@ def project(snapshot: dict) -> list[dict]:
             if record is None:
                 continue
             wait = {key: entry.get(key) for key in ("what", "counterparty", "days")}
+            if "days_kind" in entry:
+                wait["days_kind"] = entry["days_kind"]
             if wait not in record["waits"]:
                 record["waits"].append(deepcopy(wait))
 
