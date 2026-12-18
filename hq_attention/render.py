@@ -80,6 +80,19 @@ def _text(value, fallback=""):
     return escape(str(value))
 
 
+def _wait_age(wait):
+    days = _text(wait["days"])
+    if not days:
+        return ""
+    unit = "day" if days == "1" else "days"
+    kind = wait.get("days_kind")
+    if kind == "overdue":
+        return f"{days} {unit} overdue"
+    if kind == "elapsed":
+        return f"{days} {unit} waiting"
+    return f"{days} {unit} (basis unspecified)"
+
+
 def _slug_attribute(slug):
     # Preserve line breaks through HTML attribute parsing.
     return escape(str(slug), quote=False).translate({
@@ -114,10 +127,7 @@ def _details(row, detail_id, slug, title):
     if row.get("waits"):
         parts.append("<p><strong>Waiting for</strong></p><ul>")
         for wait in row["waits"]:
-            facts = [_text(wait["what"]), _text(wait["counterparty"])]
-            days = _text(wait["days"])
-            if days:
-                facts.append(f"{days} day" if days == "1" else f"{days} days")
+            facts = [_text(wait["what"]), _text(wait["counterparty"]), _wait_age(wait)]
             parts.append("<li>" + " · ".join(filter(None, facts)) + "</li>")
         parts.append("</ul>")
     groups = " · ".join(_text(group) for group in row["groups"])
