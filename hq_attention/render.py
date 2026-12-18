@@ -64,6 +64,7 @@ byId('clear').addEventListener('click', () => {
   narrow();
   query.focus();
 });
+byId('controls').hidden = false;
 """
 
 
@@ -234,16 +235,18 @@ def render(snapshot: dict, *, as_of: str, view: str = "all", query: str = "") ->
 <main>
 <header>
 <h1>Attention board</h1>
-<p class="meta" id="total" role="status">As of {_text(as_of)} · {total} {"matter" if total == 1 else "matters"}</p>
+<div role="status" aria-live="polite" aria-atomic="true">
+<p class="meta" id="total">As of {_text(as_of)} · {total} {"matter" if total == 1 else "matters"}</p>
+<p id="no-matches"{" hidden" if total else ""}>No matches.</p>
+</div>
 {coverage}
-<div class="controls">
+<div class="controls" id="controls" hidden>
 <label for="view">View<select id="view">
 <option value="all">All shown</option><option value="mark">Mark</option><option value="hq">HQ</option>
 </select></label>
 <label for="query">Search<input id="query" type="search"></label>
 <button id="clear" type="button">Clear</button>
 </div>
-<p id="no-matches"{" hidden" if total else ""}>No matches.</p>
 <nav aria-label="Attention by lane">
 <a href="#mark" id="action-count" data-label="Mark actions">Mark actions · {len(actions)}</a>
 <a href="#{notice_target}" id="notice-count" data-label="Notices">Notices · {len(notices)}</a>
