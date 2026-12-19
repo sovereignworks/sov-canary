@@ -32,3 +32,13 @@ class ChangeTests(unittest.TestCase):
         removed = dict(self.now, open_waits=[])
         self.assertEqual(changes(previous, removed), [dict(slug="shared", kind="changed", fields=["waits"])])
         self.assertEqual(changes(previous, self.now), [])
+
+    def test_report(self):
+        from hq_attention import render_changes
+
+        previous = dict(hq=[dict(slug="gone", title="Private")])
+        current = dict(hq=[dict(self.row, title="A & B")])
+        report = render_changes(previous, current, as_of="2026-12-19")
+        self.assertIn("A &amp; B", report)
+        self.assertEqual(report.count("<article"), 2)
+        self.assertNotIn("Private", report)
