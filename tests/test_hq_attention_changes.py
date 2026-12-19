@@ -42,3 +42,16 @@ class ChangeTests(unittest.TestCase):
         self.assertIn("A &amp; B", report)
         self.assertEqual(report.count("<article"), 2)
         self.assertNotIn("Private", report)
+
+    def test_shared(self):
+        from hq_attention import render_changes
+
+        row = dict(self.row, next_action="Choose", title="x" * 500)
+        current = dict(needs_you=[row], hq=[row], open_waits=[])
+        report = render_changes({}, current, as_of="2026-12-19")
+        article, = report.split("<article")[1:]
+        self.assertIn("Mark decision", article)
+        self.assertIn("HQ work", article)
+        self.assertIn("Next action: Choose", article)
+        self.assertIn("Waits were not fully compared", report)
+        self.assertIn("overflow-wrap: anywhere", report)
