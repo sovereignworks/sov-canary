@@ -23,3 +23,12 @@ class ChangeTests(unittest.TestCase):
         current = dict(hq=[new, dict(self.row, reasons=["updated"], extra=True)])
         expected = dict(slug="task", kind="changed", fields=["owner", "deadline"])
         self.assertEqual(changes(dict(hq=[old, self.row]), current), [expected])
+
+    def test_wait_age_is_not_a_new_wait(self):
+        wait = dict(matter="shared", what="Permit", counterparty="Office", days=1)
+        previous = dict(self.now, open_waits=[wait])
+        aged = dict(self.now, open_waits=[dict(wait, days=2)])
+        self.assertEqual(changes(previous, aged), [])
+        removed = dict(self.now, open_waits=[])
+        self.assertEqual(changes(previous, removed), [dict(slug="shared", kind="changed", fields=["waits"])])
+        self.assertEqual(changes(previous, self.now), [])
